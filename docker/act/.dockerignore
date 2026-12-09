@@ -1,0 +1,3 @@
+# Only the Dockerfile lives here; keep the build context tiny.
+*
+!Dockerfile
