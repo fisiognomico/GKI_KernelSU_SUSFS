@@ -45,7 +45,10 @@ runs:
           if [ "$depth" != "0" ]; then
             depth_flag="--depth=${depth}"
           fi
-          repo init -u https://android.googlesource.com/kernel/manifest -b common-${FORMATTED_BRANCH} ${depth_flag} || { echo "ERROR: repo init failed" >&2; return 1; }
+          # </dev/null: repo init waits for user interaction when the manifest
+          # URL is unreachable; failing fast here lets the retry loop below
+          # handle it instead (repo init is NOT under the sync timeout).
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-${FORMATTED_BRANCH} ${depth_flag} </dev/null || { echo "ERROR: repo init failed" >&2; return 1; }
           REMOTE_BRANCH=$(git ls-remote https://android.googlesource.com/kernel/common ${FORMATTED_BRANCH}) || { echo "ERROR: git ls-remote failed" >&2; return 1; }
           DEFAULT_MANIFEST_PATH=.repo/manifests/default.xml
           DEPRECATED=false
