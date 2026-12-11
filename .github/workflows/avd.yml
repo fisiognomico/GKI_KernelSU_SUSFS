@@ -231,6 +231,12 @@ jobs:
     - name: Remove Protected Exports
       uses: ./.github/actions/remove-protected-exports
 
+    - name: Export IPC symbols for module linkage
+      # init_ipc_ns / put_ipc_ns so the Rust binder module links.
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        python3 "${{ github.workspace }}/.github/scripts/binder_ipc_ns_exports.py" "$PWD"
+
     - name: Clean Kernel Flags
       uses: ./.github/actions/clean-kernel-flags
 
@@ -252,16 +258,12 @@ jobs:
       working-directory: ${{ github.workspace }}/kernel
       run: |
         set -ex
-        # The fragment now lives at kernel/common/wild_defconfig.fragment
-        # (created by initialize-config-fragment, filled by root-setup /
-        # susfs-config / networking-config) and is committed into the tree by
-        # clean-kernel-flags — no wild_gki.fragment copy needed anymore.
-        tools/bazel build --config=fast --lto=thin \
+        tools/bazel build --config=fast \
           --defconfig_fragment=//common:wild_defconfig.fragment \
           //common-modules/virtual-device:virtual_device_aarch64_dist || exit 1
-        tools/bazel build --config=fast --lto=thin \
+        tools/bazel build --config=fast \
           --defconfig_fragment=//common:wild_defconfig.fragment \
-          --dist_dir=dist-x86_64 \
+          --distdir=dist-x86_64 \
           //common-modules/virtual-device:virtual_device_x86_64_dist || exit 1
 
     - name: Collect AVD Artifacts
