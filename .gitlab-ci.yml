@@ -1,0 +1,91 @@
+# GitLab CI port of .github/workflows/avd.yml — dual-target AVD build
+# (aarch64 + x86_64, one build job), matching the post-restructure GH
+# workflow: root_flavor resolution + root-setup at a verified tip, consolidated
+# susfs (pershoot cherry-picks for next, fail-loud patch apply), tracked
+# networking/cifs config fragments, shared kernel/common/wild_defconfig.fragment,
+# fixed build timestamp, verified export removal, reject filtering. Step order
+# mirrors avd.yml's build-avd job; see docs/GITLAB_MIGRATION_PLAN.md for the
+# GH -> GitLab mapping.
+#
+# Runner: self-hosted, docker executor, >=16 GB RAM, >=100 GB free disk.
+# Runner config.toml notes:
+#   [runners.docker] shm_size = 4_000_000_000   # kleaf exhausts the 64 MB default
+#   [runners.docker] pull_policy = ["if-not-present"]  # for a locally built image
+#   [runners.environment] http_proxy = "..." / https_proxy = "..."
+#     # like act, the docker executor does not forward host proxy vars; set
+#     # them here. ci/steps/lib.sh normalises no_proxy for localhost and warns
+#     # (STRICT_PROXY=1) when the job runs without any proxy vars.
+#
+# Deliberate non-ports (same rationale as scripts/act-release.sh's overlay):
+#   * free-disk-space — baked into the gki-act image, rmz hack not needed
+#   * kernel-fixes — its `ldd | head` detection races SIGPIPE under container
+#     I/O, glibc 2.35 (< 2.38) here makes it a no-op anyway, its content
+#     (resolve_btfids / parse-options fixes) never applies to the AVD 6.12
+#     target, and avd.yml consumes none of its outputs.
+
+stages: [build, publish]
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+default:
+  image: $GKI_BUILDER_IMAGE
+  # tags: [gki]                # tag the runner, or enable "run untagged jobs"
+  timeout: 90m
+  interruptible: true
+
+variables:
+  GKI_BUILDER_IMAGE: "localhost/gki-act:local"  # docker/act/Dockerfile, overridable in CI settings
+  GIT_DEPTH: "1"
+  GIT_STRATEGY: clone
+  AVD_VERSION: "6.12.97-android16-2026-12"  # same default as .github/workflows/avd.yml
+  ROOT_FLAVOR: "KernelSU-Next"  # KernelSU-Next | KernelSU | BakaSU | None; resolved to a tip, no manual pin
+  RELEASE_TYPE: ""        # set to Release/Pre-Release on a Run-pipeline to publish
+  BAZEL_DISK_CACHE: ""    # point at a persistent path to speed up repeat builds
+  BAZEL_JOBS: ""          # optional cap, e.g. 8, on small-RAM runners
+
+build:avd:
+  stage: build
+  resource_group: gki-build  # one build at a time on the 16 GB runner
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_PIPELINE_SOURCE == "web"
+  script:
+    - ./ci/steps/parse-version.sh
+    - ./ci/steps/resolve-sources.sh
+    - ./ci/steps/setup-build-env.sh
+    - ./ci/steps/sync-kernel.sh
+    - ./ci/steps/init-config-fragment.sh
+    - ./ci/steps/set-build-timestamp.sh
+    - ./ci/steps/root-setup.sh
+    - ./ci/steps/setup-susfs.sh
+    - ./ci/steps/susfs-patches.sh
+    - ./ci/steps/networking.sh
+    - ./ci/steps/branding.sh
+    - ./ci/steps/remove-protected-exports.sh
+    - ./ci/steps/clean-kernel-flags.sh
+    - ./ci/steps/scan-rejects.sh
+    - ./ci/steps/build-bazel.sh
+    - ./ci/steps/collect.sh
+  artifacts:
+    name: "AVD-$AVD_VERSION"
+    when: always             # keeps rejects visible on failed builds
+    expire_in: 1 week
+    paths:
+      - avd-artifacts/        # arm64: Image + initramfs.img
+      - avd-artifacts-x64/    # x86_64: bzImage + initramfs.img
+      - patch-rejects/
+    reports:
+      dotenv: build.env      # FILE_NAME etc. for the publish job
+
+publish:avd:
+  stage: publish
+  needs: [build:avd]
+  rules:
+    - if: $RELEASE_TYPE && $RELEASE_TYPE != "Actions"
+  script:
+    - ./ci/steps/publish.sh
