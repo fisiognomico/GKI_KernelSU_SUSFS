@@ -1,0 +1,7 @@
+# act defaults. Committed so `act` works with no flags.
+# Docs: https://github.com/nektos/act
+--container-architecture linux/amd64
+--container-options --shm-size=4g
+-P ubuntu-latest=localhost/gki-act:local
+--artifact-server-path .act/artifacts
+--pull=false

@@ -4,3 +4,5 @@ kernel-manifests/
 kernels/
 bbr/
 __pycache__/
+# act local builds (scripts/act-release.sh, docs/ACT_LOCAL_BUILDS.md)
+.act/
