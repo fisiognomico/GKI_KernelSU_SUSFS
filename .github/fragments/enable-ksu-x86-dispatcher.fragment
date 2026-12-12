@@ -1,0 +1,19 @@
+# KernelSU on x86_64: drivers/kernelsu/core/init.c hard-errors unless either
+#   * the kernel carries the external "indirect syscall" series that defines
+#     X86_FEATURE_INDIRECT_SAFE (this repo never applies such a patch; GKI 6.12
+#     does not ship it), or
+#   * CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER is set, which compiles that guard
+#     out and hands the x86 hook strategy to KernelSU's own dispatcher patcher.
+# The option is `default n` upstream - it is documented as the LKM workaround,
+# not the built-in path - so nothing enables it by default and every x86_64
+# target has to ask for it explicitly.
+#
+# Only needed where the tree still declares the symbol: the `kernelsu` flavour's
+# SUSFS enable patch (10_enable_susfs_for_ksu.patch) deletes the Kconfig entry,
+# the Kbuild ccflags rule and both guards, so the appending step skips a tree
+# that no longer declares it.
+#
+# `# nocheck` on the line below: the symbol is `depends on KSU && X86_64`, so the
+# arm64 target built from the very same fragment legitimately reports it as not
+# set. Kleaf downgrades the resulting mismatch from an error to a warning.
+CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y # nocheck: X86_64-only symbol (depends on X86_64) - absent from the arm64 target of this same fragment

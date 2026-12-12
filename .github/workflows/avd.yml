@@ -206,6 +206,31 @@ jobs:
         sublevel: ${{ steps.extract.outputs.sublevel }}
         root_flavor: ${{ needs.resolve-sources.outputs.root_flavor }}
 
+    - name: Enable KernelSU x86_64 syscall dispatcher patching
+      # This job builds a second, x86_64 virtual-device target, which no other
+      # workflow in this repo does. drivers/kernelsu/core/init.c hard-errors
+      # there unless the kernel defines X86_FEATURE_INDIRECT_SAFE (the external
+      # indirect-syscall series - never applied here, and not in GKI 6.12) or
+      # CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER is enabled. That option is
+      # `default n` upstream, so without this step the x86_64 leg dies with
+      #   core/init.c:50:2: error: "FATAL: Your kernel is missing the
+      #   indirect syscall bypass patches!"
+      if: needs.resolve-sources.outputs.root_flavor != 'none'
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        KCONFIG="${{ github.workspace }}/kernel/common/drivers/kernelsu/Kconfig"
+        if ! grep -qx 'config KSU_X86_PATCH_SYSCALL_DISPATCHER' "$KCONFIG"; then
+          echo "[-] $KCONFIG does not declare KSU_X86_PATCH_SYSCALL_DISPATCHER"
+          echo "[-] (the SUSFS enable patch removed it, guards included) - nothing to enable"
+          exit 0
+        fi
+        python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
+          "${{ github.workspace }}/.github/fragments/enable-ksu-x86-dispatcher.fragment" \
+          --dest wild_defconfig.fragment --label enable-ksu-x86-dispatcher
+        grep -q '^CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y' wild_defconfig.fragment \
+          || { echo "ERROR: the x86 dispatcher option did not reach wild_defconfig.fragment" >&2; exit 1; }
+
     - name: Setup Networking
       # Replaces the old configure-kernel action (deleted upstream): IPSet,
       # BBR, TTL/HL configs now live in the networking-config fragment.
