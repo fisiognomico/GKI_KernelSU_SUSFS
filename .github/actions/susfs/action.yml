@@ -283,3 +283,39 @@ runs:
             echo "[+] Stripped static from $f"
           fi
         done
+
+    - name: Fix TIF_SECCOMP on x86_64 (generic entry)
+      if: inputs.root_flavor != '' && inputs.root_flavor != 'none'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Via the symlink the build compiles, so no KernelSU vs KernelSU-Next hardcoding.
+        f="$GITHUB_WORKSPACE/kernel/common/drivers/kernelsu/policy/app_profile.c"
+        if [ ! -f "$f" ]; then
+          echo "[-] $f not present (root_flavor='${{ inputs.root_flavor }}'); nothing to patch"
+          exit 0
+        fi
+        if ! grep -qE '(test|clear)_thread_flag\(TIF_SECCOMP\)' "$f"; then
+          echo "[*] $f: no raw TIF_SECCOMP form at all; nothing to patch"
+          exit 0
+        fi
+        if ! grep -q '#include <linux/thread_info.h>' "$f"; then
+          echo "ERROR: $f uses TIF_SECCOMP but does not include <linux/thread_info.h>" >&2
+          echo "ERROR: the syscall_work wrappers would be undefined - add the include first" >&2
+          exit 1
+        fi
+        changed=0
+        if grep -q 'test_thread_flag(TIF_SECCOMP)' "$f"; then
+          sed -i 's/test_thread_flag(TIF_SECCOMP)/test_syscall_work(SECCOMP)/' "$f"
+          echo "[+] $f: seccomp call-site test -> test_syscall_work(SECCOMP)"
+          changed=1
+        fi
+        # Defensive: every current tree guards the clear the same way, but a tree that
+        # drops the CONFIG_GENERIC_ENTRY branch would fail this on x86_64 too.
+        if grep -q 'clear_thread_flag(TIF_SECCOMP)' "$f" && ! grep -q 'clear_syscall_work(SECCOMP)' "$f"; then
+          sed -i 's/clear_thread_flag(TIF_SECCOMP)/clear_syscall_work(SECCOMP)/' "$f"
+          echo "[+] $f: disable_seccomp() clear -> clear_syscall_work(SECCOMP)"
+          changed=1
+        fi
+        [ "$changed" = 1 ] || echo "[-] $f: nothing to patch (no unguarded test_thread_flag(TIF_SECCOMP) call site)"
+        grep -n 'syscall_work(SECCOMP)' "$f" || true
