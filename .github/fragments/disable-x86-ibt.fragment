@@ -1,0 +1,4 @@
+# objtool --ibt (CONFIG_X86_KERNEL_IBT=y) seals the ENDBR of never-address-taken
+# functions, and KernelSU-Next indirect-calls kallsyms-resolved ones, so ksu_module_blacklist_init
+# dies with "Missing ENDBR: kallsyms_on_each_match_symbol" (BUG at cet.c:132) before init finishes.
+CONFIG_X86_KERNEL_IBT=n 

@@ -231,6 +231,18 @@ jobs:
         grep -q '^CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y' wild_defconfig.fragment \
           || { echo "ERROR: the x86 dispatcher option did not reach wild_defconfig.fragment" >&2; exit 1; }
 
+    - name: Disable x86_64 IBT
+      if: needs.resolve-sources.outputs.root_flavor != 'none'
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
+          "${{ github.workspace }}/.github/fragments/disable-x86-ibt.fragment" \
+          --dest wild_defconfig.fragment --label disable-x86-ibt 
+           grep -Eq '^(CONFIG_X86_KERNEL_IBT=n|# CONFIG_X86_KERNEL_IBT is not set)' wild_defconfig.fragment \
+            || { echo "ERROR: the IBT-off option did not reach wild_defconfig.fragment" >&2; exit 1; }
+
+
     - name: Setup Networking
       # Replaces the old configure-kernel action (deleted upstream): IPSet,
       # BBR, TTL/HL configs now live in the networking-config fragment.
